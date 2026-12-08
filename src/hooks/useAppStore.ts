@@ -13,7 +13,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { useCallback, useEffect, useState } from 'react';
-import { buildDefaultRoster, createInitialState } from '../data/defaults';
+import { buildDefaultRoster, createInitialState } from '../utils/defaults';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   AllocatedSlot,
