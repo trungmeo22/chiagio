@@ -1,0 +1,12 @@
+{
+  "projectId": "quanlykhoanoi",
+  "appId": "1:822805188708:web:9eb5ee5db2446ee1d08f71",
+  "apiKey": "AIzaSyB1Q1vj8vUaP6guv4SXRzGgiNDMes32vnw",
+  "authDomain": "quanlykhoanoi.firebaseapp.com",
+  "firestoreDatabaseId": "medslot-db",
+  "storageBucket": "quanlykhoanoi.firebasestorage.app",
+  "messagingSenderId": "822805188708",
+  "measurementId": "",
+  "oAuthClientId": "822805188708-g7ljj3vcg17nr51vofn80rhvr73q7svi.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
+}

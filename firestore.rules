@@ -1,0 +1,350 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Security Primitives ----
+    function sharedWorkspaceId() {
+      return 'clinic_main';
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateId(dateStr) {
+      return dateStr is string && dateStr.size() == 10 && dateStr.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // Master Gate: relational parent check on /medslot_workspaces/clinic_main
+    function isSharedWorkspace(workspaceId) {
+      return workspaceId == sharedWorkspaceId()
+        && exists(/databases/$(database)/documents/medslot_workspaces/$(workspaceId))
+        && get(/databases/$(database)/documents/medslot_workspaces/$(workspaceId)).data.ownerId == sharedWorkspaceId();
+    }
+
+    // ---- Validation Blueprints (Anti-Update-Gap) ----
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'openProcedureTabIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'openProcedureTabIds', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == sharedWorkspaceId()
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.openProcedureTabIds is list
+        && data.openProcedureTabIds.size() <= 50
+        && (data.openProcedureTabIds.size() == 0 || data.openProcedureTabIds[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffMember(data) {
+      return data.keys().hasAll(['ownerId', 'code', 'name', 'role', 'active', 'defaultWindows', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'code', 'name', 'role', 'active', 'defaultWindows', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == sharedWorkspaceId()
+        && data.code is string
+        && data.code.size() >= 1
+        && data.code.size() <= 32
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.role is string
+        && data.role in ['bac_si', 'dieu_duong', 'ky_thuat_vien']
+        && data.active is bool
+        && data.defaultWindows is list
+        && data.defaultWindows.size() >= 1
+        && data.defaultWindows.size() <= 10
+        && data.defaultWindows[0] is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMachine(data) {
+      return data.keys().hasAll(['ownerId', 'code', 'name', 'room', 'maxCapacity', 'capacityWindowMinutes', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'code', 'name', 'room', 'maxCapacity', 'capacityWindowMinutes', 'active', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == sharedWorkspaceId()
+        && data.code is string
+        && data.code.size() >= 1
+        && data.code.size() <= 32
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.room is string
+        && data.room.size() >= 1
+        && data.room.size() <= 80
+        && data.maxCapacity is number
+        && data.maxCapacity >= 1
+        && data.maxCapacity <= 500
+        && data.capacityWindowMinutes is number
+        && data.capacityWindowMinutes >= 1
+        && data.capacityWindowMinutes <= 1440
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProcedure(data) {
+      return data.keys().hasAll(['ownerId', 'code', 'name', 'staffRequirements', 'machineIds', 'machineDurationMinutes', 'bufferMinutes', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'code', 'name', 'staffRequirements', 'machineIds', 'machineDurationMinutes', 'bufferMinutes', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == sharedWorkspaceId()
+        && data.code is string
+        && data.code.size() >= 1
+        && data.code.size() <= 32
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 160
+        && data.staffRequirements is list
+        && data.staffRequirements.size() >= 1
+        && data.staffRequirements.size() <= 10
+        && data.staffRequirements[0] is map
+        && data.machineIds is list
+        && data.machineIds.size() <= 30
+        && (data.machineIds.size() == 0 || data.machineIds[0] is string)
+        && data.machineDurationMinutes is number
+        && data.machineDurationMinutes >= 0
+        && data.machineDurationMinutes <= 480
+        && data.bufferMinutes is number
+        && data.bufferMinutes >= 0
+        && data.bufferMinutes <= 240
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyRoster(data, dateId) {
+      return data.keys().hasAll(['ownerId', 'date', 'entries', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'date', 'entries', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == sharedWorkspaceId()
+        && isValidDateId(data.date)
+        && data.date == dateId
+        && data.entries is list
+        && data.entries.size() <= 100
+        && (data.entries.size() == 0 || data.entries[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailySlots(data, dateId) {
+      return data.keys().hasAll(['ownerId', 'date', 'slots', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'date', 'slots', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == sharedWorkspaceId()
+        && isValidDateId(data.date)
+        && data.date == dateId
+        && data.slots is list
+        && data.slots.size() <= 200
+        && (data.slots.size() == 0 || data.slots[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Collection Rules ----
+    match /medslot_workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId)
+        && workspaceId == sharedWorkspaceId()
+        && (resource == null || existing().ownerId == sharedWorkspaceId());
+
+      allow list: if false;
+
+      allow create: if isValidId(workspaceId)
+        && workspaceId == sharedWorkspaceId()
+        && isValidWorkspace(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(workspaceId)
+        && workspaceId == sharedWorkspaceId()
+        && isValidWorkspace(incoming())
+        && existing().ownerId == sharedWorkspaceId()
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['openProcedureTabIds', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'openProcedureTabIds', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      // Subcollection: Staff Directory
+      match /staff/{staffId} {
+        allow get: if isValidId(workspaceId)
+          && isValidId(staffId)
+          && isSharedWorkspace(workspaceId)
+          && (resource == null || existing().ownerId == sharedWorkspaceId());
+
+        allow list: if isValidId(workspaceId)
+          && existing().ownerId == sharedWorkspaceId()
+          && isSharedWorkspace(workspaceId);
+
+        allow create: if isValidId(workspaceId)
+          && isValidId(staffId)
+          && isValidStaffMember(incoming())
+          && incoming().updatedAt == request.time
+          && isSharedWorkspace(workspaceId);
+
+        allow update: if isValidId(workspaceId)
+          && isValidId(staffId)
+          && isValidStaffMember(incoming())
+          && existing().ownerId == sharedWorkspaceId()
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'role', 'active', 'defaultWindows', 'updatedAt'])
+          && isSharedWorkspace(workspaceId);
+
+        allow delete: if isValidId(workspaceId)
+          && isValidId(staffId)
+          && existing().ownerId == sharedWorkspaceId()
+          && isSharedWorkspace(workspaceId);
+      }
+
+      // Subcollection: Machines & Capacity
+      match /machines/{machineId} {
+        allow get: if isValidId(workspaceId)
+          && isValidId(machineId)
+          && isSharedWorkspace(workspaceId)
+          && (resource == null || existing().ownerId == sharedWorkspaceId());
+
+        allow list: if isValidId(workspaceId)
+          && existing().ownerId == sharedWorkspaceId()
+          && isSharedWorkspace(workspaceId);
+
+        allow create: if isValidId(workspaceId)
+          && isValidId(machineId)
+          && isValidMachine(incoming())
+          && incoming().updatedAt == request.time
+          && isSharedWorkspace(workspaceId);
+
+        allow update: if isValidId(workspaceId)
+          && isValidId(machineId)
+          && isValidMachine(incoming())
+          && existing().ownerId == sharedWorkspaceId()
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'room', 'maxCapacity', 'capacityWindowMinutes', 'active', 'updatedAt'])
+          && isSharedWorkspace(workspaceId);
+
+        allow delete: if isValidId(workspaceId)
+          && isValidId(machineId)
+          && existing().ownerId == sharedWorkspaceId()
+          && isSharedWorkspace(workspaceId);
+      }
+
+      // Subcollection: Procedures
+      match /procedures/{procedureId} {
+        allow get: if isValidId(workspaceId)
+          && isValidId(procedureId)
+          && isSharedWorkspace(workspaceId)
+          && (resource == null || existing().ownerId == sharedWorkspaceId());
+
+        allow list: if isValidId(workspaceId)
+          && existing().ownerId == sharedWorkspaceId()
+          && isSharedWorkspace(workspaceId);
+
+        allow create: if isValidId(workspaceId)
+          && isValidId(procedureId)
+          && isValidProcedure(incoming())
+          && incoming().updatedAt == request.time
+          && isSharedWorkspace(workspaceId);
+
+        allow update: if isValidId(workspaceId)
+          && isValidId(procedureId)
+          && isValidProcedure(incoming())
+          && existing().ownerId == sharedWorkspaceId()
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'staffRequirements', 'machineIds', 'machineDurationMinutes', 'bufferMinutes', 'updatedAt'])
+          && isSharedWorkspace(workspaceId);
+
+        allow delete: if isValidId(workspaceId)
+          && isValidId(procedureId)
+          && existing().ownerId == sharedWorkspaceId()
+          && isSharedWorkspace(workspaceId);
+      }
+
+      // Subcollection: Daily Staff Rosters (keyed by YYYY-MM-DD)
+      match /dailyRosters/{dateId} {
+        allow get: if isValidId(workspaceId)
+          && isValidDateId(dateId)
+          && isSharedWorkspace(workspaceId)
+          && (resource == null || existing().ownerId == sharedWorkspaceId());
+
+        allow list: if isValidId(workspaceId)
+          && existing().ownerId == sharedWorkspaceId()
+          && isSharedWorkspace(workspaceId);
+
+        allow create: if isValidId(workspaceId)
+          && isValidDateId(dateId)
+          && isValidDailyRoster(incoming(), dateId)
+          && incoming().updatedAt == request.time
+          && isSharedWorkspace(workspaceId);
+
+        allow update: if isValidId(workspaceId)
+          && isValidDateId(dateId)
+          && isValidDailyRoster(incoming(), dateId)
+          && existing().ownerId == sharedWorkspaceId()
+          && incoming().ownerId == existing().ownerId
+          && incoming().date == existing().date
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'updatedAt'])
+          && isSharedWorkspace(workspaceId);
+
+        allow delete: if isValidId(workspaceId)
+          && isValidDateId(dateId)
+          && existing().ownerId == sharedWorkspaceId()
+          && isSharedWorkspace(workspaceId);
+      }
+
+      // Subcollection: Daily Allocated Slots (keyed by YYYY-MM-DD)
+      match /dailySlots/{dateId} {
+        allow get: if isValidId(workspaceId)
+          && isValidDateId(dateId)
+          && isSharedWorkspace(workspaceId)
+          && (resource == null || existing().ownerId == sharedWorkspaceId());
+
+        allow list: if isValidId(workspaceId)
+          && existing().ownerId == sharedWorkspaceId()
+          && isSharedWorkspace(workspaceId);
+
+        allow create: if isValidId(workspaceId)
+          && isValidDateId(dateId)
+          && isValidDailySlots(incoming(), dateId)
+          && incoming().updatedAt == request.time
+          && isSharedWorkspace(workspaceId);
+
+        allow update: if isValidId(workspaceId)
+          && isValidDateId(dateId)
+          && isValidDailySlots(incoming(), dateId)
+          && existing().ownerId == sharedWorkspaceId()
+          && incoming().ownerId == existing().ownerId
+          && incoming().date == existing().date
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['slots', 'updatedAt'])
+          && isSharedWorkspace(workspaceId);
+
+        allow delete: if isValidId(workspaceId)
+          && isValidDateId(dateId)
+          && existing().ownerId == sharedWorkspaceId()
+          && isSharedWorkspace(workspaceId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "MedSlot — Chia Giờ Thủ Thuật",
+  "description": "Ứng dụng chia mốc giờ thủ thuật, kỹ thuật y tế không trùng giờ theo định mức nhân sự, khung giờ làm việc hàng ngày và công suất máy móc.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
